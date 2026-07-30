@@ -1,32 +1,60 @@
-# React + TypeScript + Vite
+# Knip false positive: SCSS `url()` assets reported as unused
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Minimal reproduction for a Knip false positive: a `.jpg` referenced from SCSS via `url(...)` is reported as an unused file, even though it is used and a JPG compiler is registered so the asset can enter the module graph.
 
-Currently, two official plugins are available:
+Related docs: [Issue Reproduction](https://knip.dev/guides/issue-reproduction), [Compilers](https://knip.dev/features/compilers).
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+## Environment
 
-## React Compiler
+- `knip@6.29.0`
+- `sass@1.102.0`
+- Vite + React + TypeScript (scaffold only; not required for the bug)
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+## Setup
 
-## Expanding the Oxlint configuration
+`knip.js` enables the built-in SCSS compiler and a no-op JPG compiler (so `.jpg` files are tracked as project files, per [Tracking non-source files](https://knip.dev/features/compilers#tracking-non-source-files)):
 
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `oxlint-tsgolint` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
+```js
+export default {
+  compilers: {
+    scss: true,
+    jpg: () => "",
   },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
+};
+```
+
+`src/main.tsx` imports `src/index.scss`, which references the asset:
+
+```scss
+#root {
+  background-image:
+    linear-gradient(rgba(255, 255, 255, 0.82), rgba(255, 255, 255, 0.82)),
+    url('./assets/app-background.jpg');
 }
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+The file exists at `src/assets/app-background.jpg`.
+
+## Reproduce
+
+```bash
+npm install
+npm run knip
+```
+
+## Actual behavior
+
+Knip reports the referenced asset as unused:
+
+```text
+Unused files (1)
+src/assets/app-background.jpg
+```
+
+## Expected behavior
+
+`src/assets/app-background.jpg` should **not** be reported as unused. The built-in SCSS compiler (or equivalent resolution) should treat `url('./assets/app-background.jpg')` as a reference that keeps the asset in the module graph, the same way `@import` / `@use` / `@forward` already do for stylesheets.
+
+## Notes
+
+The built-in SCSS compiler only extracts `@use`, `@import`, and `@forward`. It early-returns when none of those appear, and never extracts `url(...)` paths, so CSS/SCSS asset references are invisible to Knip even when a matching asset compiler (`jpg: () => ""`) is configured.
